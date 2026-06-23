@@ -17,6 +17,7 @@
   let inputEl = $state<HTMLInputElement | null>(null);
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let debouncedQuery = $state('');
+  let bodyScrollY = 0;
 
   // 客户端即时搜索：直接过滤全量数据
   let results = $derived.by(() => {
@@ -44,15 +45,29 @@
 
   $effect(() => {
     if (open) {
+      // 移动端弹出输入法时，body overflow:hidden 会被浏览器无视，
+      // 必须用 position:fixed 锁定 body 才能真正阻止背景页面滚动
+      bodyScrollY = window.scrollY;
+      document.body.style.position = 'fixed';
+      document.body.style.top = `-${bodyScrollY}px`;
+      document.body.style.width = '100%';
+      document.documentElement.style.overflow = 'hidden';
+      document.documentElement.style.overscrollBehavior = 'none';
+
       document.addEventListener('keydown', handleGlobalKeydown);
-      document.body.style.overflow = 'hidden';
       query = '';
       debouncedQuery = '';
       requestAnimationFrame(() => inputEl?.focus());
     }
     return () => {
+      document.body.style.position = '';
+      document.body.style.top = '';
+      document.body.style.width = '';
+      document.documentElement.style.overflow = '';
+      document.documentElement.style.overscrollBehavior = '';
+      window.scrollTo(0, bodyScrollY);
+
       document.removeEventListener('keydown', handleGlobalKeydown);
-      document.body.style.overflow = '';
       if (debounceTimer) clearTimeout(debounceTimer);
     };
   });
@@ -84,6 +99,7 @@
   <div
     class="search-backdrop"
     onclick={onclose}
+    ontouchmove={(e) => e.preventDefault()}
     role="presentation"
   ></div>
   <div

@@ -73,7 +73,7 @@
 <!-- MachineList 骨架 -->
 <div class="cal-card">
   <div class="cal-header">
-    <div class="cal-title">全国舞萌机台</div>
+    <div class="cal-title">全国机台总览</div>
     <div class="skel" style="width:48px;height:20px;border-radius:100px"></div>
   </div>
   <div class="cal-body cal-body-list">

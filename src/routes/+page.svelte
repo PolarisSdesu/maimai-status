@@ -338,7 +338,7 @@
   .skeleton-layer {
     z-index: 1;
     opacity: 1;
-    transition: opacity 0.3s ease;
+    transition: opacity 0.3s ease, height 0s 0.3s;
     pointer-events: none;
   }
 
@@ -349,6 +349,8 @@
 
   .page-body.mounted .skeleton-layer {
     opacity: 0;
+    height: 0;
+    overflow: hidden;
   }
 
   .page-body.mounted .content-layer {

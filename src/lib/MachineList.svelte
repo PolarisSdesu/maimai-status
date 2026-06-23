@@ -1,7 +1,7 @@
 <script lang="ts">
-  import type { Machine } from './types';
-  import { isTodayISO } from './utils';
-  import VirtualList from './VirtualList.svelte';
+  import type { Machine } from "./types";
+  import { isTodayISO } from "./utils";
+  import VirtualList from "./VirtualList.svelte";
 
   interface Props {
     machines: Machine[];
@@ -10,7 +10,12 @@
     onMachineClick?: (machine: Machine) => void;
   }
 
-  let { machines, province, showProvince = false, onMachineClick }: Props = $props();
+  let {
+    machines,
+    province,
+    showProvince = false,
+    onMachineClick,
+  }: Props = $props();
 
   function findMachine(id: string): Machine | undefined {
     return machines.find((m) => m.id === id);
@@ -24,7 +29,9 @@
 
 <div class="cal-card">
   <div class="cal-header">
-    <div class="cal-title">{province === '全国' ? '全国' : province}舞萌机台</div>
+    <div class="cal-title">
+      {province === "全国" ? "全国" : province}机台总览
+    </div>
     {#if machines.length > 0}
       <div class="cal-nav">
         <span class="badge">{machines.length} 台</span>
@@ -47,10 +54,14 @@
               role="button"
               tabindex="0"
               onkeydown={(e: KeyboardEvent) => {
-                if (e.key === 'Enter') handleClick(m.id);
+                if (e.key === "Enter") handleClick(m.id);
               }}
             >
-              <div class="dot" class:new={isTodayISO(m.first_seen_at)} class:online={!isTodayISO(m.first_seen_at)}></div>
+              <div
+                class="dot"
+                class:new={isTodayISO(m.first_seen_at)}
+                class:online={!isTodayISO(m.first_seen_at)}
+              ></div>
               <div class="component-info">
                 <div class="component-name">{m.arcade_name}</div>
                 <div class="component-meta">
