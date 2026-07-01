@@ -91,11 +91,15 @@
     document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
   }
 
-  // ── 客户端计算今日变更 ──
+  // ── 客户端计算今日变更（新增只看今天，移除回溯 7 天）──
   function computeTodayChanges(machines: Machine[]): { added: number; removed: number } {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const todayISO = today.toISOString();
+
+    const recent = new Date(today);
+    recent.setDate(recent.getDate() - 7);
+    const recentISO = recent.toISOString();
 
     const provMachines = selectedProvince === '全国'
       ? machines
@@ -105,7 +109,7 @@
       (m) => m.is_active === 1 && m.first_seen_at >= todayISO,
     ).length;
     const removed = provMachines.filter(
-      (m) => m.is_active === 0 && m.last_seen_at >= todayISO,
+      (m) => m.is_active === 0 && m.last_seen_at >= recentISO,
     ).length;
     return { added, removed };
   }
