@@ -42,6 +42,10 @@
     init.todayChanges,
   );
   let recentChanges = $state<StatusData["recentChanges"]>(init.recentChanges);
+  // 全国今日移除机台的省份分布，供客户端按省份过滤计算 removed
+  let todayRemovedProvinces = $state<{ province: string }[]>(
+    init.todayRemovedProvinces,
+  );
 
   // ── UI 状态 ──
   let status = $state<"loaded" | "error">("loaded");
@@ -99,7 +103,7 @@
     document.documentElement.style.colorScheme = dark ? "dark" : "light";
   }
 
-  // ── 客户端计算今日变更（仅新增可本地计算，移除需等服务端数据）──
+  // ── 客户端计算今日变更（与 added 同逻辑：从已有数据中按省份过滤计数）──
   function computeTodayChanges(machines: Machine[]): {
     added: number;
     removed: number;
@@ -116,8 +120,14 @@
     const added = provMachines.filter(
       (m) => m.is_active === 1 && m.first_seen_at >= todayISO,
     ).length;
-    // 移除数据需要 inactive 机台，客户端无法计算，重置为 0 等 refreshAggregates 更新
-    return { added, removed: 0 };
+
+    const removed =
+      selectedProvince === "全国"
+        ? todayRemovedProvinces.length
+        : todayRemovedProvinces.filter((r) => r.province === selectedProvince)
+            .length;
+
+    return { added, removed };
   }
 
   // ── 省份切换：机台即时更新，仅后台刷新聚合数据 ──

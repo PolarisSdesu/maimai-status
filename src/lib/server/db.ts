@@ -273,6 +273,18 @@ export function getTodayChangedMachines(province: string): {
   return { added, removed };
 }
 
+/** 今日移除机台（全国，不限量），供前端按省份过滤计算 removed 计数 */
+export function getTodayRemovedProvinces(): { province: string }[] {
+  const d = getDB();
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const todayISO = today.toISOString();
+
+  return d
+    .prepare("SELECT province FROM locations WHERE removed_at >= ?")
+    .all(todayISO) as { province: string }[];
+}
+
 export function getLatestSnapshot(): SnapshotRecord | null {
   const d = getDB();
   return d

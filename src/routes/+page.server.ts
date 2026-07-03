@@ -7,6 +7,7 @@ import {
   getTodayChangesByProvince,
   getTodayChangedMachines,
   getCalendarByProvince,
+  getTodayRemovedProvinces,
 } from '$lib/server/db';
 import type { CalendarDay } from '$lib/types';
 import { DEFAULT_PROVINCE } from '$lib/constants';
@@ -47,5 +48,6 @@ export const load: PageServerLoad = ({ url }) => {
     calMonth,
     calDays,
     provinceHighlightDates,
+    todayRemovedProvinces: getTodayRemovedProvinces(),
   };
 };
