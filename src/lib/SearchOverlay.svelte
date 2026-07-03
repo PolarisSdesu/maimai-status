@@ -19,16 +19,27 @@
   let debouncedQuery = $state('');
   let bodyScrollY = 0;
 
-  // 客户端即时搜索：直接过滤全量数据
+  // 预计算小写字段，避免每次过滤都 toLowerCase()（fix 5）
+  let indexedMachines = $derived(
+    allMachines.map((m) => ({
+      machine: m,
+      nameLower: m.arcade_name.toLowerCase(),
+      addrLower: m.address.toLowerCase(),
+      provLower: m.province.toLowerCase(),
+    })),
+  );
+
+  // 客户端即时搜索
   let results = $derived.by(() => {
     const q = debouncedQuery.trim().toLowerCase();
     if (!q) return [];
-    return allMachines.filter(
-      (m) =>
-        m.arcade_name.toLowerCase().includes(q) ||
-        m.address.toLowerCase().includes(q) ||
-        m.province.toLowerCase().includes(q),
+    const matches = indexedMachines.filter(
+      (im) =>
+        im.nameLower.includes(q) ||
+        im.addrLower.includes(q) ||
+        im.provLower.includes(q),
     );
+    return matches.map((im) => im.machine);
   });
   let hasSearched = $derived(debouncedQuery.trim().length > 0);
 

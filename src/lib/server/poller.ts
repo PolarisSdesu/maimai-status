@@ -1,4 +1,4 @@
-import { updateLocations, recordSnapshot } from "./db";
+import { updateLocations } from "./db";
 import type { Location } from "./types";
 
 const SEGA_API = "https://sega-register.wahlap.net/api/sega/maidx/rest/location";
@@ -43,7 +43,6 @@ async function pollOnce(): Promise<void> {
       }
 
       const { added, removed } = updateLocations(data);
-      recordSnapshot(data, added, removed);
 
       const provinces = new Set(data.map((d) => d.province));
       console.log(

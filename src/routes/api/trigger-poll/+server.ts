@@ -1,5 +1,5 @@
 import { json } from '@sveltejs/kit';
-import { updateLocations, recordSnapshot } from '$lib/server/db';
+import { updateLocations } from '$lib/server/db';
 import type { Location } from '$lib/server/types';
 
 const SEGA_API = 'https://sega-register.wahlap.net/api/sega/maidx/rest/location';
@@ -38,7 +38,6 @@ export const POST = async () => {
     const data: Location[] = await resp.json();
     if (!Array.isArray(data)) throw new Error('Invalid data');
     const { added, removed } = updateLocations(data);
-    recordSnapshot(data, added, removed);
 
     const provinces = new Set(data.map((d) => d.province));
     const gansu = data.filter((d) => d.province === '甘肃');

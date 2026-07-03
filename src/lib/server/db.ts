@@ -64,6 +64,7 @@ export function initDB(): DB {
   db.exec(`CREATE INDEX IF NOT EXISTS idx_locations_last_seen ON locations(last_seen_at, is_active)`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_locations_arcade_name ON locations(arcade_name)`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_locations_removed_at ON locations(removed_at)`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_locations_active_prov_firstseen ON locations(is_active, province, first_seen_at)`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_snapshots_fetched_at ON snapshots(fetched_at)`);
 
   return db;
@@ -108,6 +109,12 @@ export function updateLocations(
     deactivateAll(toDeactivate);
   }
 
+  // Pre-fetch all existing IDs → first_seen_at to avoid N+1 inside transaction (fix 1)
+  const existingRows = d
+    .prepare("SELECT id, first_seen_at FROM locations")
+    .all() as { id: string; first_seen_at: string }[];
+  const existingMap = new Map(existingRows.map((r) => [r.id, r.first_seen_at]));
+
   let added = 0;
   const upsertStmt = d.prepare(`
     INSERT INTO locations (id, province, arcade_name, address, place_id, first_seen_at, last_seen_at, is_active)
@@ -123,12 +130,8 @@ export function updateLocations(
 
   const upsertAll = d.transaction((locs: Location[]) => {
     for (const loc of locs) {
-      const existing = d
-        .prepare("SELECT first_seen_at FROM locations WHERE id = ?")
-        .get(loc.id) as { first_seen_at: string } | undefined;
-
-      const firstSeen = existing ? existing.first_seen_at : now;
-      if (!existing && !isInit) added++;
+      const firstSeen = existingMap.get(loc.id) ?? now;
+      if (!existingMap.has(loc.id) && !isInit) added++;
 
       upsertStmt.run(
         loc.id,
@@ -145,24 +148,6 @@ export function updateLocations(
   upsertAll(data);
 
   return { added, removed: toDeactivate.length };
-}
-
-/** 记录一次快照 */
-export function recordSnapshot(
-  allData: Location[],
-  addedCount: number,
-  removedCount: number,
-): void {
-  const d = getDB();
-  const gansuData = allData.filter((loc) => loc.province === "甘肃");
-  const details = JSON.stringify(gansuData);
-
-  d.prepare(
-    `INSERT INTO snapshots (fetched_at, total_count, gansu_count, added_count, removed_count, details)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-  ).run(
-    new Date().toISOString(), allData.length, gansuData.length, addedCount, removedCount, details,
-  );
 }
 
 // ── Province-aware queries ──
@@ -190,7 +175,7 @@ export function getActiveLocationsByProvince(province: string): LocationRecord[]
     .all(province) as LocationRecord[];
 }
 
-/** 今日变更：新增和移除均只看今天（使用 removed_at 永久记录）。 */
+/** 今日变更：新增和移除均只看今天（使用 removed_at 永久记录，单查询合并 COUNT）(fix 4) */
 export function getTodayChangesByProvince(province: string): { added: number; removed: number } {
   const d = getDB();
   const today = new Date();
@@ -200,19 +185,16 @@ export function getTodayChangesByProvince(province: string): { added: number; re
   const provinceFilter = province === "全国" ? "1=1" : "province = ?";
   const params = province === "全国" ? [] : [province];
 
-  const addedRow = d
+  const row = d
     .prepare(
-      `SELECT COUNT(*) as count FROM locations WHERE is_active = 1 AND first_seen_at >= ? AND ${provinceFilter}`,
+      `SELECT
+         COALESCE(SUM(CASE WHEN is_active = 1 AND first_seen_at >= ? THEN 1 ELSE 0 END), 0) as added,
+         COALESCE(SUM(CASE WHEN removed_at >= ? THEN 1 ELSE 0 END), 0) as removed
+       FROM locations WHERE ${provinceFilter}`,
     )
-    .get(todayISO, ...params) as { count: number };
+    .get(todayISO, todayISO, ...params) as { added: number; removed: number };
 
-  const removedRow = d
-    .prepare(
-      `SELECT COUNT(*) as count FROM locations WHERE removed_at >= ? AND ${provinceFilter}`,
-    )
-    .get(todayISO, ...params) as { count: number };
-
-  return { added: addedRow.count, removed: removedRow.count };
+  return { added: row.added, removed: row.removed };
 }
 
 export function getActiveLocations(): LocationRecord[] {
@@ -229,20 +211,6 @@ export function getTodayNewLocations(): LocationRecord[] {
       "SELECT * FROM locations WHERE is_active = 1 AND first_seen_at >= ? ORDER BY first_seen_at DESC",
     )
     .all(today.toISOString()) as LocationRecord[];
-}
-
-/** 汇总今天所有快照的变更数 */
-export function getTodayChanges(): { added: number; removed: number } {
-  const d = getDB();
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const rows = d
-    .prepare(
-      `SELECT COALESCE(SUM(added_count), 0) as added, COALESCE(SUM(removed_count), 0) as removed
-       FROM snapshots WHERE fetched_at >= ?`,
-    )
-    .all(today.toISOString()) as { added: number; removed: number }[];
-  return rows[0] ?? { added: 0, removed: 0 };
 }
 
 /** 近期变更的机台名称（新增和移除均只看今天，使用 removed_at 永久记录） */

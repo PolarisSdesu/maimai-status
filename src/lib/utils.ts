@@ -18,6 +18,12 @@ export function relativeTime(iso: string): string {
   return `${h} 小时前`;
 }
 
+/** 返回今天日期字符串 YYYY-MM-DD，供多处复用（fix 8） */
+export function getTodayDateStr(): string {
+  const t = new Date();
+  return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
+}
+
 export function isToday(year: number, month: number, day: number): boolean {
   const t = new Date();
   return t.getFullYear() === year && t.getMonth() + 1 === month && t.getDate() === day;

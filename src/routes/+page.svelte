@@ -7,7 +7,7 @@
     Machine,
     ChangesByDateResponse,
   } from "$lib/types";
-  import { formatTime, relativeTime } from "$lib/utils";
+  import { formatTime, relativeTime, getTodayDateStr } from "$lib/utils";
   import Header from "$lib/Header.svelte";
   import StatusCard from "$lib/StatusCard.svelte";
   import StatsGrid from "$lib/StatsGrid.svelte";
@@ -251,6 +251,10 @@
     }
   }
 
+  // 预计算静态 Footer 时间字符串，避免每次渲染 new Date()（fix 10）
+  let footerFormattedTime = $state(formatTime(init.lastUpdated));
+  let footerRelativeTime = $state(relativeTime(init.lastUpdated));
+
   function closeModal() {
     modalOpen = false;
     selectedMachine = null;
@@ -323,9 +327,7 @@
           {todayChanges}
           {recentChanges}
           onClick={() => {
-            const today = new Date();
-            const dateStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-            openDateChanges(dateStr);
+            openDateChanges(getTodayDateStr());
           }}
         />
 
@@ -338,8 +340,8 @@
 
         <Footer
           lastUpdated={init.lastUpdated}
-          formattedTime={formatTime(init.lastUpdated)}
-          relativeTimeStr={relativeTime(init.lastUpdated)}
+          formattedTime={footerFormattedTime}
+          relativeTimeStr={footerRelativeTime}
         />
       {/if}
     </div>

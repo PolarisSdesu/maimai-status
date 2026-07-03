@@ -17,13 +17,8 @@
     onMachineClick,
   }: Props = $props();
 
-  function findMachine(id: string): Machine | undefined {
-    return machines.find((m) => m.id === id);
-  }
-
-  function handleClick(id: string) {
-    const m = findMachine(id);
-    if (m) onMachineClick?.(m);
+  function handleClick(m: Machine) {
+    onMachineClick?.(m);
   }
 </script>
 
@@ -50,11 +45,11 @@
           {#snippet child(m: Machine, _idx: number)}
             <div
               class="component-item"
-              onclick={() => handleClick(m.id)}
+              onclick={() => handleClick(m)}
               role="button"
               tabindex="0"
               onkeydown={(e: KeyboardEvent) => {
-                if (e.key === "Enter") handleClick(m.id);
+                if (e.key === "Enter") handleClick(m);
               }}
             >
               <div
