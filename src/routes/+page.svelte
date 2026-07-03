@@ -1,23 +1,25 @@
-<svelte:head>
-  <title>全国舞萌机台数据库</title>
-</svelte:head>
-
 <script lang="ts">
-  import { browser } from '$app/environment';
-  import type { StatusData, ProvinceInfo, CalendarDay, Machine, ChangesByDateResponse } from '$lib/types';
-  import { formatTime, relativeTime } from '$lib/utils';
-  import Header from '$lib/Header.svelte';
-  import StatusCard from '$lib/StatusCard.svelte';
-  import StatsGrid from '$lib/StatsGrid.svelte';
-  import HistoryCalendar from '$lib/HistoryCalendar.svelte';
-  import MachineList from '$lib/MachineList.svelte';
-  import TodayChanges from '$lib/TodayChanges.svelte';
-  import Footer from '$lib/Footer.svelte';
-  import LoadingSkeleton from '$lib/LoadingSkeleton.svelte';
-  import Modal from '$lib/Modal.svelte';
-  import SearchOverlay from '$lib/SearchOverlay.svelte';
-  import MachineDetail from '$lib/MachineDetail.svelte';
-  import DateChangesList from '$lib/DateChangesList.svelte';
+  import { browser } from "$app/environment";
+  import type {
+    StatusData,
+    ProvinceInfo,
+    CalendarDay,
+    Machine,
+    ChangesByDateResponse,
+  } from "$lib/types";
+  import { formatTime, relativeTime } from "$lib/utils";
+  import Header from "$lib/Header.svelte";
+  import StatusCard from "$lib/StatusCard.svelte";
+  import StatsGrid from "$lib/StatsGrid.svelte";
+  import HistoryCalendar from "$lib/HistoryCalendar.svelte";
+  import MachineList from "$lib/MachineList.svelte";
+  import TodayChanges from "$lib/TodayChanges.svelte";
+  import Footer from "$lib/Footer.svelte";
+  import LoadingSkeleton from "$lib/LoadingSkeleton.svelte";
+  import Modal from "$lib/Modal.svelte";
+  import SearchOverlay from "$lib/SearchOverlay.svelte";
+  import MachineDetail from "$lib/MachineDetail.svelte";
+  import DateChangesList from "$lib/DateChangesList.svelte";
 
   let { data } = $props();
 
@@ -29,19 +31,21 @@
   let provinces = $state<ProvinceInfo[]>(init.provinces);
 
   let displayMachines = $derived(
-    selectedProvince === '全国'
+    selectedProvince === "全国"
       ? allMachines
       : allMachines.filter((m) => m.province === selectedProvince),
   );
   let provinceCount = $derived(displayMachines.length);
 
   // 今日变更
-  let todayChanges = $state<{ added: number; removed: number }>(init.todayChanges);
-  let recentChanges = $state<StatusData['recentChanges']>(init.recentChanges);
+  let todayChanges = $state<{ added: number; removed: number }>(
+    init.todayChanges,
+  );
+  let recentChanges = $state<StatusData["recentChanges"]>(init.recentChanges);
 
   // ── UI 状态 ──
-  let status = $state<'loaded' | 'error'>('loaded');
-  let errorMsg = $state('');
+  let status = $state<"loaded" | "error">("loaded");
+  let errorMsg = $state("");
   let darkMode = $state(false);
   let themeMounted = $state(false);
 
@@ -51,10 +55,14 @@
   let calDays = $state<CalendarDay[]>(init.calDays);
   let calLoading = $state(false);
   // 省份高亮：Set<dateStr> 表示该日期选中省份有变更
-  let provinceHighlightDates = $state<Set<string>>(buildHighlightSet(init.provinceHighlightDates));
+  let provinceHighlightDates = $state<Set<string>>(
+    buildHighlightSet(init.provinceHighlightDates),
+  );
 
   function buildHighlightSet(days: CalendarDay[]): Set<string> {
-    return new Set(days.filter((d) => d.added > 0 || d.removed > 0).map((d) => d.date));
+    return new Set(
+      days.filter((d) => d.added > 0 || d.removed > 0).map((d) => d.date),
+    );
   }
 
   // Search overlay
@@ -63,16 +71,16 @@
   // Modal（支持骨架屏加载）
   let modalOpen = $state(false);
   let modalLoading = $state(false);
-  let modalTitle = $state('');
+  let modalTitle = $state("");
   let selectedMachine = $state<Machine | null>(null);
   let selectedDateChanges = $state<ChangesByDateResponse | null>(null);
 
   $effect(() => {
     if (!browser) return;
-    const saved = localStorage.getItem('theme');
+    const saved = localStorage.getItem("theme");
     if (
-      saved === 'dark' ||
-      (!saved && window.matchMedia('(prefers-color-scheme: dark)').matches)
+      saved === "dark" ||
+      (!saved && window.matchMedia("(prefers-color-scheme: dark)").matches)
     ) {
       darkMode = true;
     }
@@ -83,23 +91,27 @@
   function toggleTheme() {
     darkMode = !darkMode;
     applyTheme(darkMode);
-    localStorage.setItem('theme', darkMode ? 'dark' : 'light');
+    localStorage.setItem("theme", darkMode ? "dark" : "light");
   }
 
   function applyTheme(dark: boolean) {
-    document.documentElement.classList.toggle('dark', dark);
-    document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+    document.documentElement.classList.toggle("dark", dark);
+    document.documentElement.style.colorScheme = dark ? "dark" : "light";
   }
 
   // ── 客户端计算今日变更（仅新增可本地计算，移除需等服务端数据）──
-  function computeTodayChanges(machines: Machine[]): { added: number; removed: number } {
+  function computeTodayChanges(machines: Machine[]): {
+    added: number;
+    removed: number;
+  } {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const todayISO = today.toISOString();
 
-    const provMachines = selectedProvince === '全国'
-      ? machines
-      : machines.filter((m) => m.province === selectedProvince);
+    const provMachines =
+      selectedProvince === "全国"
+        ? machines
+        : machines.filter((m) => m.province === selectedProvince);
 
     const added = provMachines.filter(
       (m) => m.is_active === 1 && m.first_seen_at >= todayISO,
@@ -120,13 +132,13 @@
         recentChanges = d.recentChanges;
       }
     } catch (err) {
-      console.warn('[refreshAggregates] 刷新聚合数据失败:', err);
+      console.warn("[refreshAggregates] 刷新聚合数据失败:", err);
     }
   }
 
   /** 仅获取省份日历高亮数据，日历主体不变 */
   async function fetchProvinceHighlights() {
-    if (selectedProvince === '全国') {
+    if (selectedProvince === "全国") {
       provinceHighlightDates = new Set();
       return;
     }
@@ -139,7 +151,7 @@
         provinceHighlightDates = buildHighlightSet(days);
       }
     } catch (err) {
-      console.warn('[fetchProvinceHighlights] 获取省份日历高亮失败:', err);
+      console.warn("[fetchProvinceHighlights] 获取省份日历高亮失败:", err);
     }
   }
 
@@ -149,13 +161,13 @@
     try {
       const [natResp] = await Promise.all([
         fetch(
-          `/api/history-calendar?year=${calYear}&month=${calMonth}&province=${encodeURIComponent('全国')}`,
+          `/api/history-calendar?year=${calYear}&month=${calMonth}&province=${encodeURIComponent("全国")}`,
         ),
         fetchProvinceHighlights(),
       ]);
       if (natResp.ok) calDays = (await natResp.json()) as CalendarDay[];
     } catch (err) {
-      console.warn('[fetchCalendar] 获取日历失败:', err);
+      console.warn("[fetchCalendar] 获取日历失败:", err);
     }
     calLoading = false;
   }
@@ -173,16 +185,24 @@
 
   // ── 日历导航 ──
   function prevMonth() {
-    if (calMonth === 1) { calMonth = 12; calYear--; }
-    else { calMonth--; }
+    if (calMonth === 1) {
+      calMonth = 12;
+      calYear--;
+    } else {
+      calMonth--;
+    }
     fetchCalendar();
   }
 
   function nextMonth() {
     const now = new Date();
     if (calYear === now.getFullYear() && calMonth >= now.getMonth() + 1) return;
-    if (calMonth === 12) { calMonth = 1; calYear++; }
-    else { calMonth++; }
+    if (calMonth === 12) {
+      calMonth = 1;
+      calYear++;
+    } else {
+      calMonth++;
+    }
     fetchCalendar();
   }
 
@@ -216,7 +236,7 @@
       selectedDateChanges = (await resp.json()) as ChangesByDateResponse;
       modalLoading = false;
     } catch (err) {
-      console.warn('[openDateChanges] 获取日期变更失败:', err);
+      console.warn("[openDateChanges] 获取日期变更失败:", err);
       modalLoading = false;
     }
   }
@@ -229,6 +249,10 @@
   }
 </script>
 
+<svelte:head>
+  <title>全国舞萌机台数据库</title>
+</svelte:head>
+
 <Header
   {selectedProvince}
   {provinces}
@@ -236,7 +260,9 @@
   {darkMode}
   {onProvinceChange}
   onToggleTheme={toggleTheme}
-  onSearchClick={() => { searchOpen = true; }}
+  onSearchClick={() => {
+    searchOpen = true;
+  }}
 />
 
 <div class="page-body" class:mounted={themeMounted}>
@@ -245,55 +271,68 @@
   </div>
   {#if browser}
     <div class="content-layer">
-      {#if status === 'error'}
-      <StatusCard status="error" data={null} {errorMsg} onRetry={() => {}} />
-    {:else}
-      {@const statusInfo = { ok: displayMachines.length > 0, province: selectedProvince, totalCount: allMachines.length, provinceCount }}
-      <StatusCard status="loaded" data={statusInfo as StatusData} {errorMsg} onRetry={() => {}} />
-
-      <StatsGrid
-        {provinceCount}
-        totalCount={allMachines.length}
-        added={todayChanges.added}
-        province={selectedProvince}
-      />
-
-      <HistoryCalendar
-        {calYear}
-        {calMonth}
-        {calDays}
-        {calLoading}
-        canGoNext={canGoNext()}
-        highlightDates={selectedProvince !== '全国' ? provinceHighlightDates : undefined}
-        onPrevMonth={prevMonth}
-        onNextMonth={nextMonth}
-        onDateClick={openDateChanges}
-      />
-
-      <MachineList
-        machines={displayMachines}
-        province={selectedProvince}
-        showProvince={selectedProvince === '全国'}
-        onMachineClick={openMachineDetail}
-      />
-
-      <TodayChanges
-        {todayChanges}
-        {recentChanges}
-        onClick={() => {
-          const today = new Date();
-          const dateStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-          openDateChanges(dateStr);
+      {#if status === "error"}
+        <StatusCard status="error" data={null} {errorMsg} onRetry={() => {}} />
+      {:else}
+        {@const statusInfo = {
+          ok: displayMachines.length > 0,
+          province: selectedProvince,
+          totalCount: allMachines.length,
+          provinceCount,
         }}
-      />
+        <StatusCard
+          status="loaded"
+          data={statusInfo as StatusData}
+          {errorMsg}
+          onRetry={() => {}}
+        />
 
-      <Footer
-        lastUpdated={init.lastUpdated}
-        formattedTime={formatTime(init.lastUpdated)}
-        relativeTimeStr={relativeTime(init.lastUpdated)}
-      />
-    {/if}
-  </div>
+        <StatsGrid
+          {provinceCount}
+          totalCount={allMachines.length}
+          added={todayChanges.added}
+          removed={todayChanges.removed}
+          province={selectedProvince}
+        />
+
+        <HistoryCalendar
+          {calYear}
+          {calMonth}
+          {calDays}
+          {calLoading}
+          canGoNext={canGoNext()}
+          highlightDates={selectedProvince !== "全国"
+            ? provinceHighlightDates
+            : undefined}
+          onPrevMonth={prevMonth}
+          onNextMonth={nextMonth}
+          onDateClick={openDateChanges}
+        />
+
+        <TodayChanges
+          {todayChanges}
+          {recentChanges}
+          onClick={() => {
+            const today = new Date();
+            const dateStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+            openDateChanges(dateStr);
+          }}
+        />
+
+        <MachineList
+          machines={displayMachines}
+          province={selectedProvince}
+          showProvince={selectedProvince === "全国"}
+          onMachineClick={openMachineDetail}
+        />
+
+        <Footer
+          lastUpdated={init.lastUpdated}
+          formattedTime={formatTime(init.lastUpdated)}
+          relativeTimeStr={relativeTime(init.lastUpdated)}
+        />
+      {/if}
+    </div>
   {/if}
 </div>
 
@@ -317,7 +356,9 @@
 
 <SearchOverlay
   open={searchOpen}
-  onclose={() => { searchOpen = false; }}
+  onclose={() => {
+    searchOpen = false;
+  }}
   onMachineClick={openMachineDetail}
   {allMachines}
 />
@@ -336,7 +377,9 @@
   .skeleton-layer {
     z-index: 1;
     opacity: 1;
-    transition: opacity 0.3s ease, height 0s 0.3s;
+    transition:
+      opacity 0.3s ease,
+      height 0s 0.3s;
     pointer-events: none;
   }
 

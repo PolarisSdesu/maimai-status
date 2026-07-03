@@ -5,10 +5,11 @@
     provinceCount: number;
     totalCount: number;
     added: number;
+    removed: number;
     province: string;
   }
 
-  let { provinceCount, totalCount, added, province }: Props = $props();
+  let { provinceCount, totalCount, added, removed, province }: Props = $props();
 </script>
 
 <div class="cal-card">
@@ -35,13 +36,21 @@
         </div>
         <div class="overview-label">全国机台</div>
       </div>
-      <!-- 今日新增：首次加载从 0 flow，后续 value 变化自然过渡 -->
+      <!-- 今日变更：首次加载从 0 flow，后续 value 变化自然过渡 -->
       <div class="overview-item">
-        <div class="overview-value" class:overview-value-highlight={added > 0}>
-          <FlowFromZero value={added} prefix="+" />
+        <div class="overview-value" class:overview-value-highlight={added > 0 || removed > 0}>
+          <span class="change-added"><FlowFromZero value={added} prefix="+" /></span>
+          <span class="change-removed"><FlowFromZero value={removed} prefix="-" /></span>
         </div>
-        <div class="overview-label">今日新增</div>
+        <div class="overview-label">今日变更</div>
       </div>
     </div>
   </div>
 </div>
+
+<style>
+  .change-removed {
+    color: hsl(var(--danger));
+    margin-left: 6px;
+  }
+</style>
