@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { browser } from "$app/environment";
+
   interface Props {
     lastUpdated: string;
     formattedTime: string;
@@ -10,6 +12,30 @@
     formattedTime,
     relativeTimeStr,
   }: Props = $props();
+
+  let viewCount = $state(0);
+
+  $effect(() => {
+    if (!browser) return;
+    const visited = sessionStorage.getItem("maimai_visited");
+    if (visited) {
+      // 同一会话不重复计数，只读取
+      fetch("/api/page-view")
+        .then((r) => r.json())
+        .then((d) => {
+          viewCount = d.count;
+        })
+        .catch(() => {});
+    } else {
+      sessionStorage.setItem("maimai_visited", "1");
+      fetch("/api/page-view", { method: "POST" })
+        .then((r) => r.json())
+        .then((d) => {
+          viewCount = d.count;
+        })
+        .catch(() => {});
+    }
+  });
 </script>
 
 <div class="footer">
@@ -17,6 +43,9 @@
   <span>上次同步：{formattedTime} ({relativeTimeStr})</span><span
     class="footer-sep">・</span
   ><span>每小时自动更新</span>
+  {#if viewCount > 0}
+    <div>网站访问总次数：{viewCount.toLocaleString()}</div>
+  {/if}
   <div class="powered">Data by SEGA 官方机台注册 API</div>
   <div class="social-links">
     <a href="https://x.com/iamgbxin" target="_blank" rel="noopener noreferrer"

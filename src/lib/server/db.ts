@@ -42,6 +42,14 @@ export function initDB(): DB {
     )
   `);
 
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS page_views (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      count INTEGER DEFAULT 0
+    )
+  `);
+  db.exec(`INSERT OR IGNORE INTO page_views (id, count) VALUES (1, 0)`);
+
   // ── 迁移：添加 removed_at 列（永久记录移除时间，不因机台重新上线而清除）──
   const hasRemovedAt = db.prepare("PRAGMA table_info(locations)").all() as { name: string }[];
   if (!hasRemovedAt.some((c) => c.name === "removed_at")) {
@@ -182,16 +190,12 @@ export function getActiveLocationsByProvince(province: string): LocationRecord[]
     .all(province) as LocationRecord[];
 }
 
-/** 今日变更：新增只看今天，移除回溯 7 天（使用 removed_at 永久记录）。 */
+/** 今日变更：新增和移除均只看今天（使用 removed_at 永久记录）。 */
 export function getTodayChangesByProvince(province: string): { added: number; removed: number } {
   const d = getDB();
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const todayISO = today.toISOString();
-
-  const recent = new Date(today);
-  recent.setDate(recent.getDate() - 7);
-  const recentISO = recent.toISOString();
 
   const provinceFilter = province === "全国" ? "1=1" : "province = ?";
   const params = province === "全国" ? [] : [province];
@@ -206,7 +210,7 @@ export function getTodayChangesByProvince(province: string): { added: number; re
     .prepare(
       `SELECT COUNT(*) as count FROM locations WHERE removed_at >= ? AND ${provinceFilter}`,
     )
-    .get(recentISO, ...params) as { count: number };
+    .get(todayISO, ...params) as { count: number };
 
   return { added: addedRow.count, removed: removedRow.count };
 }
@@ -241,7 +245,7 @@ export function getTodayChanges(): { added: number; removed: number } {
   return rows[0] ?? { added: 0, removed: 0 };
 }
 
-/** 近期变更的机台名称（新增只看今天 + 移除回溯 7 天，使用 removed_at 永久记录） */
+/** 近期变更的机台名称（新增和移除均只看今天，使用 removed_at 永久记录） */
 export function getTodayChangedMachines(province: string): {
   added: { province: string; arcade_name: string }[];
   removed: { province: string; arcade_name: string }[];
@@ -250,10 +254,6 @@ export function getTodayChangedMachines(province: string): {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const todayISO = today.toISOString();
-
-  const recent = new Date(today);
-  recent.setDate(recent.getDate() - 7);
-  const recentISO = recent.toISOString();
 
   const provFilter = province === "全国" ? "1=1" : "province = ?";
   const params = province === "全国" ? [] : [province];
@@ -268,7 +268,7 @@ export function getTodayChangedMachines(province: string): {
     .prepare(
       `SELECT province, arcade_name FROM locations WHERE removed_at >= ? AND ${provFilter} ORDER BY removed_at DESC LIMIT 20`,
     )
-    .all(recentISO, ...params) as { province: string; arcade_name: string }[];
+    .all(todayISO, ...params) as { province: string; arcade_name: string }[];
 
   return { added, removed };
 }
@@ -295,10 +295,8 @@ export function getSnapshots(limit = 30): SnapshotRecord[] {
     .all(limit) as SnapshotRecord[];
 }
 
-/** 日历热力图：某月每天的新增/移除数。
- *  合并两个数据源取 MAX：
- *  1. locations 表（有省份粒度，移除使用 removed_at 永久记录）
- *  2. snapshots 表（仅全国汇总，恢复历史已丢失的移除数据） */
+/** 日历热力图：某月每天的新增/移除数（从 locations 表按省份过滤）。
+ *  移除使用 removed_at（永久记录），不依赖 is_active。 */
 export function getCalendarByProvince(
   year: number,
   month: number,
@@ -313,7 +311,6 @@ export function getCalendarByProvince(
   const provFilter = province === "全国" ? "1=1" : "province = ?";
   const provParams = province === "全国" ? [] : [province];
 
-  // 数据源 1：locations 表（有省份粒度，使用 removed_at）
   const rows = d
     .prepare(
       `SELECT d, COALESCE(SUM(a), 0) as added, COALESCE(SUM(r), 0) as removed FROM (
@@ -331,34 +328,7 @@ export function getCalendarByProvince(
       start, end, ...provParams,
     ) as { d: string; added: number; removed: number }[];
 
-  const merged = new Map<string, { added: number; removed: number }>();
-  for (const r of rows) merged.set(r.d, { added: r.added, removed: r.removed });
-
-  // 数据源 2：snapshots 表（仅全国汇总，恢复被覆盖的历史数据）
-  if (province === "全国") {
-    const snapRows = d
-      .prepare(
-        `SELECT DATE(fetched_at) as d, COALESCE(SUM(added_count), 0) as added, COALESCE(SUM(removed_count), 0) as removed
-         FROM snapshots
-         WHERE fetched_at >= ? AND fetched_at < ?
-         GROUP BY DATE(fetched_at)`,
-      )
-      .all(start, end) as { d: string; added: number; removed: number }[];
-
-    for (const sr of snapRows) {
-      const existing = merged.get(sr.d);
-      if (existing) {
-        existing.added = Math.max(existing.added, sr.added);
-        existing.removed = Math.max(existing.removed, sr.removed);
-      } else {
-        merged.set(sr.d, { added: sr.added, removed: sr.removed });
-      }
-    }
-  }
-
-  return Array.from(merged.entries())
-    .map(([date, counts]) => ({ date, ...counts }))
-    .sort((a, b) => a.date.localeCompare(b.date));
+  return rows.map((r) => ({ date: r.d, added: r.added, removed: r.removed }));
 }
 
 /** 搜索机台：按名称、地址、省份模糊匹配，全国范围 */
@@ -403,4 +373,22 @@ export function getChangedMachinesByDate(
     .all(dateStr, ...(province === "全国" ? [] : [province])) as LocationRecord[];
 
   return { added, removed, isInit };
+}
+
+// ── 访问计数 ──
+
+export function incrementPageViews(): number {
+  const d = getDB();
+  const row = d
+    .prepare("UPDATE page_views SET count = count + 1 WHERE id = 1 RETURNING count")
+    .get() as { count: number };
+  return row.count;
+}
+
+export function getPageViews(): number {
+  const d = getDB();
+  const row = d
+    .prepare("SELECT count FROM page_views WHERE id = 1")
+    .get() as { count: number } | undefined;
+  return row?.count ?? 0;
 }

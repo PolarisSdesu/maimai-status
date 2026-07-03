@@ -91,15 +91,11 @@
     document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
   }
 
-  // ── 客户端计算今日变更（新增只看今天，移除回溯 7 天）──
+  // ── 客户端计算今日变更（仅新增可本地计算，移除需等服务端数据）──
   function computeTodayChanges(machines: Machine[]): { added: number; removed: number } {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const todayISO = today.toISOString();
-
-    const recent = new Date(today);
-    recent.setDate(recent.getDate() - 7);
-    const recentISO = recent.toISOString();
 
     const provMachines = selectedProvince === '全国'
       ? machines
@@ -108,10 +104,8 @@
     const added = provMachines.filter(
       (m) => m.is_active === 1 && m.first_seen_at >= todayISO,
     ).length;
-    const removed = provMachines.filter(
-      (m) => m.is_active === 0 && m.last_seen_at >= recentISO,
-    ).length;
-    return { added, removed };
+    // 移除数据需要 inactive 机台，客户端无法计算，保留现有值等服务端 refresh 更新
+    return { added, removed: todayChanges.removed };
   }
 
   // ── 省份切换：机台即时更新，仅后台刷新聚合数据 ──

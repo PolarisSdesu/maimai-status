@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { ProvinceInfo } from "./types";
-  import logo from "../assets/Logo_Maimai_DX_PRiSM_PLUS.webp";
+  import logo from "../assets/logo.webp";
 
   interface Props {
     selectedProvince: string;
