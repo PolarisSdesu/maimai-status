@@ -116,8 +116,8 @@
     const added = provMachines.filter(
       (m) => m.is_active === 1 && m.first_seen_at >= todayISO,
     ).length;
-    // 移除数据需要 inactive 机台，客户端无法计算，保留现有值等服务端 refresh 更新
-    return { added, removed: todayChanges.removed };
+    // 移除数据需要 inactive 机台，客户端无法计算，重置为 0 等 refreshAggregates 更新
+    return { added, removed: 0 };
   }
 
   // ── 省份切换：机台即时更新，仅后台刷新聚合数据 ──

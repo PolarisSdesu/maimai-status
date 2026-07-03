@@ -40,7 +40,7 @@
       <div class="overview-item">
         <div class="overview-value" class:overview-value-highlight={added > 0 || removed > 0}>
           <span class="change-added"><FlowFromZero value={added} prefix="+" /></span>
-          <span class="change-removed"><FlowFromZero value={removed} prefix="-" /></span>
+          <span class="change-removed" class:change-removed-active={removed > 0}><FlowFromZero value={removed} prefix="-" /></span>
         </div>
         <div class="overview-label">今日变更</div>
       </div>
@@ -50,7 +50,9 @@
 
 <style>
   .change-removed {
-    color: hsl(var(--danger));
     margin-left: 6px;
+  }
+  .change-removed-active {
+    color: hsl(var(--danger));
   }
 </style>
