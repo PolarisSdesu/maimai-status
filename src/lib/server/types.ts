@@ -19,17 +19,6 @@ export interface LocationRecord {
   is_active: number;
 }
 
-// 快照记录
-export interface SnapshotRecord {
-  id: number;
-  fetched_at: string;
-  total_count: number;
-  gansu_count: number;
-  added_count: number;
-  removed_count: number;
-  details: string; // JSON
-}
-
 // 省份信息
 export interface ProvinceInfo {
   province: string;
@@ -56,10 +45,6 @@ export interface StatusResponse {
 
 export interface ProvincesResponse {
   provinces: ProvinceInfo[];
-}
-
-export interface HistoryResponse {
-  snapshots: SnapshotRecord[];
 }
 
 export interface ChangesByDateResponse {

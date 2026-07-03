@@ -2,7 +2,6 @@ import type { PageServerLoad } from './$types';
 import {
   getActiveLocationsByProvince,
   getAllProvinces,
-  getLatestSnapshot,
   getTotalLocationCount,
   getTodayChangesByProvince,
   getTodayChangedMachines,
@@ -20,7 +19,6 @@ export const load: PageServerLoad = ({ url }) => {
   const province = url.searchParams.get('province') || DEFAULT_PROVINCE;
 
   const allMachines = getActiveLocationsByProvince('全国');
-  const snapshot = getLatestSnapshot();
 
   const now = new Date();
   const calYear = now.getFullYear();
@@ -40,7 +38,7 @@ export const load: PageServerLoad = ({ url }) => {
     province,
     allMachines,
     totalCount: getTotalLocationCount(),
-    lastUpdated: snapshot?.fetched_at ?? now.toISOString(),
+    lastUpdated: now.toISOString(),
     todayChanges: getTodayChangesByProvince(province),
     recentChanges: getTodayChangedMachines(province),
     provinces: getAllProvinces(),

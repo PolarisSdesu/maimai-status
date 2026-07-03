@@ -1,6 +1,6 @@
 import Database from "better-sqlite3";
 import { mkdirSync } from "node:fs";
-import type { Location, LocationRecord, SnapshotRecord, ProvinceInfo } from "./types";
+import type { Location, LocationRecord, ProvinceInfo } from "./types";
 
 type DB = ReturnType<typeof Database>;
 
@@ -31,18 +31,6 @@ export function initDB(): DB {
   `);
 
   db.exec(`
-    CREATE TABLE IF NOT EXISTS snapshots (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      fetched_at TEXT NOT NULL,
-      total_count INTEGER NOT NULL,
-      gansu_count INTEGER NOT NULL,
-      added_count INTEGER DEFAULT 0,
-      removed_count INTEGER DEFAULT 0,
-      details TEXT NOT NULL DEFAULT '{}'
-    )
-  `);
-
-  db.exec(`
     CREATE TABLE IF NOT EXISTS page_views (
       id INTEGER PRIMARY KEY CHECK (id = 1),
       count INTEGER DEFAULT 0
@@ -65,7 +53,6 @@ export function initDB(): DB {
   db.exec(`CREATE INDEX IF NOT EXISTS idx_locations_arcade_name ON locations(arcade_name)`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_locations_removed_at ON locations(removed_at)`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_locations_active_prov_firstseen ON locations(is_active, province, first_seen_at)`);
-  db.exec(`CREATE INDEX IF NOT EXISTS idx_snapshots_fetched_at ON snapshots(fetched_at)`);
 
   return db;
 }
@@ -253,26 +240,12 @@ export function getTodayRemovedProvinces(): { province: string }[] {
     .all(todayISO) as { province: string }[];
 }
 
-export function getLatestSnapshot(): SnapshotRecord | null {
-  const d = getDB();
-  return d
-    .prepare("SELECT * FROM snapshots ORDER BY fetched_at DESC LIMIT 1")
-    .get() as SnapshotRecord | undefined ?? null;
-}
-
 export function getTotalLocationCount(): number {
   const d = getDB();
   const row = d.prepare("SELECT COUNT(*) as count FROM locations WHERE is_active = 1").get() as
     | { count: number }
     | undefined;
   return row?.count ?? 0;
-}
-
-export function getSnapshots(limit = 30): SnapshotRecord[] {
-  const d = getDB();
-  return d
-    .prepare("SELECT * FROM snapshots ORDER BY fetched_at DESC LIMIT ?")
-    .all(limit) as SnapshotRecord[];
 }
 
 /** 日历热力图：某月每天的新增/移除数（从 locations 表按省份过滤）。
