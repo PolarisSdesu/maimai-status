@@ -6,6 +6,30 @@ type DB = ReturnType<typeof Database>;
 
 const DB_PATH = "data/maimai.db";
 
+/** 北京时间相对 UTC 的固定偏移（中国不使用夏令时） */
+const CN_OFFSET_MS = 8 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** 北京时间某一天的起点，转成可与库内 ISO 时间直接比较的 UTC 字符串 */
+function cnDayStartISO(now = new Date()): string {
+  const shifted = now.getTime() + CN_OFFSET_MS;
+  return new Date(Math.floor(shifted / DAY_MS) * DAY_MS - CN_OFFSET_MS).toISOString();
+}
+
+/** 北京时间 YYYY-MM-DD 当天 [00:00, 次日 00:00) 的 UTC 区间 */
+function cnDayRangeISO(dateStr: string): [string, string] {
+  const start = Date.parse(`${dateStr}T00:00:00+08:00`);
+  if (Number.isNaN(start)) return ["", ""];
+  return [new Date(start).toISOString(), new Date(start + DAY_MS).toISOString()];
+}
+
+/** 北京时间某月 [1 日 00:00, 次月 1 日 00:00) 的 UTC 区间 */
+function cnMonthRangeISO(year: number, month: number): [string, string] {
+  const start = Date.UTC(year, month - 1, 1) - CN_OFFSET_MS;
+  const end = Date.UTC(year, month, 1) - CN_OFFSET_MS;
+  return [new Date(start).toISOString(), new Date(end).toISOString()];
+}
+
 let db: DB;
 
 export function initDB(): DB {
@@ -13,9 +37,12 @@ export function initDB(): DB {
 
   db = new Database(DB_PATH);
   db.pragma("journal_mode = WAL");
+  // 轮询每次只提交一次事务，NORMAL 已足够安全，且省掉每次 commit 的 fsync
+  db.pragma("synchronous = NORMAL");
   db.pragma("busy_timeout = 5000");
-  db.pragma("cache_size = -64000"); // 64 MB cache
+  db.pragma("cache_size = -16000"); // 16 MB，数据库实际只有 ~2 MB
   db.pragma("mmap_size = 268435456"); // 256 MB mmap
+  db.pragma("temp_store = MEMORY");
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS locations (
@@ -47,12 +74,19 @@ export function initDB(): DB {
   }
 
   // ── 索引 ──
-  db.exec(`CREATE INDEX IF NOT EXISTS idx_locations_province_active ON locations(province, is_active)`);
+  // 历史上建了 7 个索引，其中 3 个从未被查询命中，反而拖慢每次轮询的全表 upsert。
+  // 保留 4 个真正有用的：
+  //   active_prov_name       → 全国/按省列表（同时消除 ORDER BY 的临时排序）
+  //   active_prov_firstseen  → 今日新增、按省时间范围
+  //   first_seen             → 日历 / 某日变更的范围扫描
+  //   removed_at             → 今日移除 / 日历移除
+  db.exec(`DROP INDEX IF EXISTS idx_locations_province_active`);
+  db.exec(`DROP INDEX IF EXISTS idx_locations_last_seen`);
+  db.exec(`DROP INDEX IF EXISTS idx_locations_arcade_name`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_locations_first_seen ON locations(first_seen_at)`);
-  db.exec(`CREATE INDEX IF NOT EXISTS idx_locations_last_seen ON locations(last_seen_at, is_active)`);
-  db.exec(`CREATE INDEX IF NOT EXISTS idx_locations_arcade_name ON locations(arcade_name)`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_locations_removed_at ON locations(removed_at)`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_locations_active_prov_firstseen ON locations(is_active, province, first_seen_at)`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_locations_active_prov_name ON locations(is_active, province, arcade_name)`);
 
   return db;
 }
@@ -76,11 +110,13 @@ export function updateLocations(
   const d = getDB();
   const now = new Date().toISOString();
 
-  const activeRows = d
-    .prepare("SELECT id FROM locations WHERE is_active = 1")
-    .all() as { id: string }[];
+  // 一次全表扫描同时拿到活跃 id 和 id → first_seen_at，避免每轮轮询扫两遍
+  const existingRows = d
+    .prepare("SELECT id, first_seen_at, is_active FROM locations")
+    .all() as { id: string; first_seen_at: string; is_active: number }[];
 
-  const activeIds = new Set(activeRows.map((r) => r.id));
+  const existingMap = new Map(existingRows.map((r) => [r.id, r.first_seen_at]));
+  const activeIds = new Set(existingRows.filter((r) => r.is_active === 1).map((r) => r.id));
   const incomingIds = new Set(data.map((loc) => loc.id));
 
   const isInit = activeIds.size === 0;
@@ -95,12 +131,6 @@ export function updateLocations(
     });
     deactivateAll(toDeactivate);
   }
-
-  // Pre-fetch all existing IDs → first_seen_at to avoid N+1 inside transaction (fix 1)
-  const existingRows = d
-    .prepare("SELECT id, first_seen_at FROM locations")
-    .all() as { id: string; first_seen_at: string }[];
-  const existingMap = new Map(existingRows.map((r) => [r.id, r.first_seen_at]));
 
   let added = 0;
   const upsertStmt = d.prepare(`
@@ -139,6 +169,19 @@ export function updateLocations(
 
 // ── Province-aware queries ──
 
+/** 对外返回的机台字段：不要用 SELECT *，否则会把 removed_at 等内部字段也序列化给浏览器 */
+const LOCATION_COLUMNS =
+  "id, province, arcade_name, address, place_id, first_seen_at, last_seen_at, is_active";
+
+/** 最近一次成功轮询的时间（所有在线机台的 last_seen_at 会在同一事务里更新） */
+export function getLastSyncAt(): string {
+  const d = getDB();
+  const row = d
+    .prepare("SELECT MAX(last_seen_at) as t FROM locations")
+    .get() as { t: string | null } | undefined;
+  return row?.t ?? new Date(0).toISOString();
+}
+
 /** 所有有活跃机台的省份及其数量，按数量降序 */
 export function getAllProvinces(): ProvinceInfo[] {
   const d = getDB();
@@ -154,32 +197,35 @@ export function getActiveLocationsByProvince(province: string): LocationRecord[]
   const d = getDB();
   if (province === "全国") {
     return d
-      .prepare("SELECT * FROM locations WHERE is_active = 1 ORDER BY province, arcade_name")
+      .prepare(
+        `SELECT ${LOCATION_COLUMNS} FROM locations WHERE is_active = 1 ORDER BY province, arcade_name`,
+      )
       .all() as LocationRecord[];
   }
   return d
-    .prepare("SELECT * FROM locations WHERE is_active = 1 AND province = ? ORDER BY arcade_name")
+    .prepare(
+      `SELECT ${LOCATION_COLUMNS} FROM locations WHERE is_active = 1 AND province = ? ORDER BY arcade_name`,
+    )
     .all(province) as LocationRecord[];
 }
 
-/** 今日变更：新增和移除均只看今天（使用 removed_at 永久记录，单查询合并 COUNT）(fix 4) */
+/** 今日变更：新增和移除均只看今天（使用 removed_at 永久记录）。
+ *  两个子查询各自命中索引，避免全表 SUM(CASE) 扫描。 */
 export function getTodayChangesByProvince(province: string): { added: number; removed: number } {
   const d = getDB();
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const todayISO = today.toISOString();
-
-  const provinceFilter = province === "全国" ? "1=1" : "province = ?";
+  const todayISO = cnDayStartISO();
+  const provFilter = province === "全国" ? "" : " AND province = ?";
   const params = province === "全国" ? [] : [province];
 
   const row = d
     .prepare(
       `SELECT
-         COALESCE(SUM(CASE WHEN is_active = 1 AND first_seen_at >= ? THEN 1 ELSE 0 END), 0) as added,
-         COALESCE(SUM(CASE WHEN removed_at >= ? THEN 1 ELSE 0 END), 0) as removed
-       FROM locations WHERE ${provinceFilter}`,
+         (SELECT COUNT(*) FROM locations
+           WHERE is_active = 1 AND first_seen_at >= ?${provFilter}) AS added,
+         (SELECT COUNT(*) FROM locations
+           WHERE removed_at >= ?${provFilter}) AS removed`,
     )
-    .get(todayISO, todayISO, ...params) as { added: number; removed: number };
+    .get(todayISO, ...params, todayISO, ...params) as { added: number; removed: number };
 
   return { added: row.added, removed: row.removed };
 }
@@ -188,16 +234,14 @@ export function getActiveLocations(): LocationRecord[] {
   return getActiveLocationsByProvince("全国");
 }
 
-/** 今天新增的机台（first_seen_at 在今天） */
+/** 今天新增的机台（北京时间今天） */
 export function getTodayNewLocations(): LocationRecord[] {
   const d = getDB();
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
   return d
     .prepare(
       "SELECT * FROM locations WHERE is_active = 1 AND first_seen_at >= ? ORDER BY first_seen_at DESC",
     )
-    .all(today.toISOString()) as LocationRecord[];
+    .all(cnDayStartISO()) as LocationRecord[];
 }
 
 /** 近期变更的机台名称（新增和移除均只看今天，使用 removed_at 永久记录） */
@@ -206,22 +250,20 @@ export function getTodayChangedMachines(province: string): {
   removed: { province: string; arcade_name: string }[];
 } {
   const d = getDB();
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const todayISO = today.toISOString();
+  const todayISO = cnDayStartISO();
 
-  const provFilter = province === "全国" ? "1=1" : "province = ?";
+  const provFilter = province === "全国" ? "" : " AND province = ?";
   const params = province === "全国" ? [] : [province];
 
   const added = d
     .prepare(
-      `SELECT province, arcade_name FROM locations WHERE is_active = 1 AND first_seen_at >= ? AND ${provFilter} ORDER BY first_seen_at DESC LIMIT 20`,
+      `SELECT province, arcade_name FROM locations WHERE is_active = 1 AND first_seen_at >= ?${provFilter} ORDER BY first_seen_at DESC LIMIT 20`,
     )
     .all(todayISO, ...params) as { province: string; arcade_name: string }[];
 
   const removed = d
     .prepare(
-      `SELECT province, arcade_name FROM locations WHERE removed_at >= ? AND ${provFilter} ORDER BY removed_at DESC LIMIT 20`,
+      `SELECT province, arcade_name FROM locations WHERE removed_at >= ?${provFilter} ORDER BY removed_at DESC LIMIT 20`,
     )
     .all(todayISO, ...params) as { province: string; arcade_name: string }[];
 
@@ -231,13 +273,9 @@ export function getTodayChangedMachines(province: string): {
 /** 今日移除机台（全国，不限量），供前端按省份过滤计算 removed 计数 */
 export function getTodayRemovedProvinces(): { province: string }[] {
   const d = getDB();
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const todayISO = today.toISOString();
-
   return d
     .prepare("SELECT province FROM locations WHERE removed_at >= ?")
-    .all(todayISO) as { province: string }[];
+    .all(cnDayStartISO()) as { province: string }[];
 }
 
 export function getTotalLocationCount(): number {
@@ -249,6 +287,7 @@ export function getTotalLocationCount(): number {
 }
 
 /** 日历热力图：某月每天的新增/移除数（从 locations 表按省份过滤）。
+ *  按北京时间分日，并用半开时间区间命中 first_seen / removed_at 索引；
  *  移除使用 removed_at（永久记录），不依赖 is_active。 */
 export function getCalendarByProvince(
   year: number,
@@ -256,24 +295,21 @@ export function getCalendarByProvince(
   province: string,
 ): { date: string; added: number; removed: number }[] {
   const d = getDB();
-  const start = `${year}-${String(month).padStart(2, "0")}-01`;
-  const endMonth = month === 12 ? 1 : month + 1;
-  const endYear = month === 12 ? year + 1 : year;
-  const end = `${endYear}-${String(endMonth).padStart(2, "0")}-01`;
+  const [start, end] = cnMonthRangeISO(year, month);
 
-  const provFilter = province === "全国" ? "1=1" : "province = ?";
+  const provFilter = province === "全国" ? "" : " AND province = ?";
   const provParams = province === "全国" ? [] : [province];
 
   const rows = d
     .prepare(
       `SELECT d, COALESCE(SUM(a), 0) as added, COALESCE(SUM(r), 0) as removed FROM (
-         SELECT DATE(first_seen_at) as d, 1 as a, 0 as r
+         SELECT date(first_seen_at, '+8 hours') as d, 1 as a, 0 as r
          FROM locations
-         WHERE first_seen_at >= ? AND first_seen_at < ? AND ${provFilter}
+         WHERE first_seen_at >= ? AND first_seen_at < ?${provFilter}
          UNION ALL
-         SELECT DATE(removed_at) as d, 0 as a, 1 as r
+         SELECT date(removed_at, '+8 hours') as d, 0 as a, 1 as r
          FROM locations
-         WHERE removed_at IS NOT NULL AND removed_at >= ? AND removed_at < ? AND ${provFilter}
+         WHERE removed_at IS NOT NULL AND removed_at >= ? AND removed_at < ?${provFilter}
        ) GROUP BY d ORDER BY d`,
     )
     .all(
@@ -295,7 +331,8 @@ export function searchLocations(query: string): LocationRecord[] {
     .all(pattern, pattern, pattern) as LocationRecord[];
 }
 
-/** 获取指定日期某省份的机台变更列表（含完整记录）。
+/** 获取指定日期（北京时间）某省份的机台变更列表（含完整记录）。
+ *  使用范围条件而不是 DATE(column)=?，可以命中 first_seen / removed_at 索引。
  *  移除使用 removed_at（永久记录），不依赖 is_active。 */
 export function getChangedMachinesByDate(
   dateStr: string,
@@ -306,24 +343,30 @@ export function getChangedMachinesByDate(
   isInit: boolean;
 } {
   const d = getDB();
-  const provFilter = province === "全国" ? "1=1" : "province = ?";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    return { added: [], removed: [], isInit: false };
+  }
+
+  const [start, end] = cnDayRangeISO(dateStr);
+  const provFilter = province === "全国" ? "" : " AND province = ?";
+  const params = province === "全国" ? [] : [province];
 
   const earliest = d
-    .prepare("SELECT DATE(MIN(first_seen_at)) as d FROM locations")
+    .prepare("SELECT date(MIN(first_seen_at), '+8 hours') as d FROM locations")
     .get() as { d: string } | undefined;
   const isInit = earliest?.d === dateStr;
 
   const added = d
     .prepare(
-      `SELECT * FROM locations WHERE DATE(first_seen_at) = ? AND ${provFilter} ORDER BY arcade_name LIMIT 200`,
+      `SELECT * FROM locations WHERE first_seen_at >= ? AND first_seen_at < ?${provFilter} ORDER BY arcade_name LIMIT 200`,
     )
-    .all(dateStr, ...(province === "全国" ? [] : [province])) as LocationRecord[];
+    .all(start, end, ...params) as LocationRecord[];
 
   const removed = d
     .prepare(
-      `SELECT * FROM locations WHERE DATE(removed_at) = ? AND ${provFilter} ORDER BY arcade_name LIMIT 200`,
+      `SELECT * FROM locations WHERE removed_at >= ? AND removed_at < ?${provFilter} ORDER BY arcade_name LIMIT 200`,
     )
-    .all(dateStr, ...(province === "全国" ? [] : [province])) as LocationRecord[];
+    .all(start, end, ...params) as LocationRecord[];
 
   return { added, removed, isInit };
 }

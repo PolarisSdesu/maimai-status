@@ -34,8 +34,10 @@ echo "=== Syncing to $SERVER:$REMOTE_DIR ==="
 $SSH_CMD "mkdir -p $REMOTE_DIR"
 
 rsync -avz --delete \
+  --exclude 'data' \
+  --exclude 'node_modules' \
   -e "$RSYNC_RSH" \
-  build \
+  build scripts \
   package.json ecosystem.config.cjs .npmrc \
   "$SERVER:$REMOTE_DIR/"
 

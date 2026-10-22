@@ -133,8 +133,9 @@
   // ── 省份切换：机台即时更新，仅后台刷新聚合数据 ──
   async function refreshAggregates() {
     try {
+      // 只取聚合数据，避免 /api/status 把整省机台（全国约 1 MB）也传下来
       const resp = await fetch(
-        `/api/status?province=${encodeURIComponent(selectedProvince)}`,
+        `/api/aggregates?province=${encodeURIComponent(selectedProvince)}`,
       );
       if (resp.ok) {
         const d = await resp.json();

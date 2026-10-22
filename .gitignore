@@ -27,3 +27,6 @@ build
 
 # Runtime data
 data/
+
+# 从服务器拉下来的数据库副本，不要提交
+.server_files/

@@ -74,6 +74,15 @@ server {
     listen 80;
     server_name your-domain.com;
 
+    # 动态页面/接口默认不压缩（首屏 HTML 约 1 MB），必须开 gzip。
+    # 页面由应用设置了 Cache-Control + ETag，这里不要覆盖。
+    gzip on;
+    gzip_comp_level 5;
+    gzip_min_length 1024;
+    gzip_proxied any;
+    gzip_vary on;
+    gzip_types text/plain text/css application/json application/javascript text/javascript image/svg+xml;
+
     location / {
         proxy_pass http://127.0.0.1:3001;
         proxy_set_header Host $host;
@@ -83,11 +92,41 @@ server {
 }
 ```
 
+如果装了 brotli 模块，可以再加（比 gzip 再小 ~25%）：
+
+```nginx
+brotli on;
+brotli_comp_level 5;
+brotli_types text/plain text/css application/json application/javascript text/javascript image/svg+xml;
+```
+
+验证压缩是否生效：
+
+```bash
+curl -sI -H 'Accept-Encoding: gzip' https://your-domain.com/ \
+  | grep -iE 'content-encoding|cache-control|etag'
+# 期望看到 content-encoding: gzip 和 cache-control: public, max-age=60...
+```
+
 ```bash
 systemctl enable --now nginx
 ```
 
-## 6. 部署 / 更新
+## 6. 数据库维护（SQLite）
+
+新代码启动时会自动清理无用索引；首次部署后建议再执行一次 VACUUM，回收 `snapshots` 表删除后残留的空闲页（服务器库约 8 MB → 1.2 MB）。脚本会先自动备份到 `data/backups/`：
+
+```bash
+cd /home/polariss/maimai-update
+pm2 stop maimai-update
+npm run db:optimize
+pm2 start maimai-update
+```
+
+> VACUUM 需要独占数据库，务必先停 PM2。脚本失败时会提示 `database is locked`。
+> 以后数据库没有大幅删除数据就不需要再跑；日常备份直接保留 `data/backups/` 里的文件即可。
+
+## 7. 部署 / 更新
 
 首次部署按 1-5 步手动操作。日常更新用部署脚本：
 
