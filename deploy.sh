@@ -92,7 +92,7 @@ bun run build
 
 echo ""
 echo "=== Preparing remote release $RELEASE_ID ==="
-PREV_RELEASE="$("${SSH_CMD[@]}" "readlink -f '$CURRENT_LINK' 2>/dev/null || true")"
+PREV_RELEASE="$("${SSH_CMD[@]}" "[ -L '$CURRENT_LINK' ] && readlink -e '$CURRENT_LINK' 2>/dev/null || true")"
 "${SSH_CMD[@]}" "mkdir -p '$RELEASE_DIR' '$REMOTE_DIR/data' '$REMOTE_DIR/logs'"
 
 echo ""
@@ -133,8 +133,14 @@ SWITCHED=1
 
 echo ""
 echo "=== Reloading PM2 ==="
-"${SSH_CMD[@]}" "APP_NAME='$APP_NAME' APP_DIR='$REMOTE_DIR' PORT='$APP_PORT' pm2 startOrReload '$REMOTE_DIR/ecosystem.config.cjs' --update-env && \
-  pm2 save"
+"${SSH_CMD[@]}" "set -euo pipefail
+CURRENT_CWD=\$(pm2 jlist 2>/dev/null | node -e \"const l=JSON.parse(require('fs').readFileSync(0,'utf8'));const a=l.find(p=>p.name==='$APP_NAME');console.log(a?.pm2_env?.pm_cwd||'')\" 2>/dev/null || true)
+if [ -n \"\$CURRENT_CWD\" ] && [ \"\$CURRENT_CWD\" != '$CURRENT_LINK' ]; then
+  echo \"  PM2 cwd changed (\$CURRENT_CWD -> $CURRENT_LINK) — recreating process\"
+  pm2 delete '$APP_NAME'
+fi
+APP_NAME='$APP_NAME' APP_DIR='$REMOTE_DIR' PORT='$APP_PORT' pm2 startOrReload '$REMOTE_DIR/ecosystem.config.cjs' --update-env
+pm2 save"
 
 echo ""
 echo "=== Waiting for server readiness ==="
