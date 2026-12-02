@@ -1,4 +1,5 @@
-import { initDB } from '$lib/server/db';
+import type { Handle } from '@sveltejs/kit/hooks';
+import { closeDB, initDB } from '$lib/server/db';
 import { startPolling, stopPolling } from '$lib/server/poller';
 
 let initialized = false;
@@ -11,30 +12,24 @@ function ensureInit() {
   }
 }
 
-// 字体文件请求匹配（.woff2, .woff, .ttf, .otf）
-const FONT_EXT = /\.(woff2?|ttf|otf)$/i;
-
-/** @type {import('@sveltejs/kit').Handle} */
-export async function handle({ event, resolve }) {
+export const handle: Handle = async ({ event, resolve }) => {
   ensureInit();
 
   const response = await resolve(event);
 
-  // 字体文件设置长期缓存（文件名含哈希，不可变）
-  if (FONT_EXT.test(event.url.pathname)) {
-    response.headers.set(
-      'Cache-Control',
-      'public, max-age=31536000, immutable',
-    );
+  // 仅对 Vite 内容哈希产物（/_app/immutable/）设置长期不可变缓存
+  if (event.url.pathname.startsWith('/_app/immutable/')) {
+    response.headers.set('Cache-Control', 'public, max-age=31536000, immutable');
   }
 
   return response;
-}
+};
 
 // ── 优雅关闭 ──
 function gracefulShutdown(signal: string) {
   console.log(`[server] 收到 ${signal}，正在关闭...`);
   stopPolling();
+  closeDB();
   process.exit(0);
 }
 

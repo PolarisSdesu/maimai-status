@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { browser } from "$app/environment";
+  import { browser } from "$app/env";
+  import { replaceState } from "$app/navigation";
   import type {
     StatusData,
     ProvinceInfo,
@@ -7,7 +8,14 @@
     Machine,
     ChangesByDateResponse,
   } from "$lib/types";
-  import { formatTime, relativeTime, getTodayDateStr } from "$lib/utils";
+  import {
+    formatTime,
+    relativeTime,
+    getTodayDateStr,
+    getBeijingNowParts,
+    getBeijingTodayStartISO,
+  } from "$lib/utils";
+  import { DEFAULT_PROVINCE } from "$lib/constants";
   import Header from "$lib/Header.svelte";
   import StatusCard from "$lib/StatusCard.svelte";
   import StatsGrid from "$lib/StatsGrid.svelte";
@@ -15,7 +23,6 @@
   import MachineList from "$lib/MachineList.svelte";
   import TodayChanges from "$lib/TodayChanges.svelte";
   import Footer from "$lib/Footer.svelte";
-  import LoadingSkeleton from "$lib/LoadingSkeleton.svelte";
   import Modal from "$lib/Modal.svelte";
   import SearchOverlay from "$lib/SearchOverlay.svelte";
   import MachineDetail from "$lib/MachineDetail.svelte";
@@ -48,10 +55,7 @@
   );
 
   // ── UI 状态 ──
-  let status = $state<"loaded" | "error">("loaded");
-  let errorMsg = $state("");
   let darkMode = $state(false);
-  let themeMounted = $state(false);
 
   // 日历：始终显示全国数据
   let calYear = $state(init.calYear);
@@ -79,6 +83,12 @@
   let selectedMachine = $state<Machine | null>(null);
   let selectedDateChanges = $state<ChangesByDateResponse | null>(null);
 
+  // ── 请求竞态控制器 ──
+  let aggregatesCtrl: AbortController | null = null;
+  let highlightsCtrl: AbortController | null = null;
+  let calendarCtrl: AbortController | null = null;
+  let dateChangesCtrl: AbortController | null = null;
+
   $effect(() => {
     if (!browser) return;
     const saved = localStorage.getItem("theme");
@@ -89,7 +99,26 @@
       darkMode = true;
     }
     applyTheme(darkMode);
-    themeMounted = true;
+  });
+
+  // 全局搜索快捷键：Cmd/Ctrl + K 或 /
+  $effect(() => {
+    if (!browser) return;
+    function onKeydown(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        searchOpen = !searchOpen;
+        return;
+      }
+      if (e.key === "/" && !searchOpen && !modalOpen) {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+        e.preventDefault();
+        searchOpen = true;
+      }
+    }
+    window.addEventListener("keydown", onKeydown);
+    return () => window.removeEventListener("keydown", onKeydown);
   });
 
   function toggleTheme() {
@@ -103,14 +132,12 @@
     document.documentElement.style.colorScheme = dark ? "dark" : "light";
   }
 
-  // ── 客户端计算今日变更（与 added 同逻辑：从已有数据中按省份过滤计数）──
+  // ── 客户端计算今日变更（统一北京时间口径）──
   function computeTodayChanges(machines: Machine[]): {
     added: number;
     removed: number;
   } {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const todayISO = today.toISOString();
+    const todayISO = getBeijingTodayStartISO();
 
     const provMachines =
       selectedProvince === "全国"
@@ -118,7 +145,7 @@
         : machines.filter((m) => m.province === selectedProvince);
 
     const added = provMachines.filter(
-      (m) => m.is_active === 1 && m.first_seen_at >= todayISO,
+      (m) => (m.is_active ?? 1) === 1 && m.first_seen_at >= todayISO,
     ).length;
 
     const removed =
@@ -132,61 +159,100 @@
 
   // ── 省份切换：机台即时更新，仅后台刷新聚合数据 ──
   async function refreshAggregates() {
+    aggregatesCtrl?.abort();
+    const ctrl = new AbortController();
+    aggregatesCtrl = ctrl;
+
     try {
-      // 只取聚合数据，避免 /api/status 把整省机台（全国约 1 MB）也传下来
       const resp = await fetch(
         `/api/aggregates?province=${encodeURIComponent(selectedProvince)}`,
+        { signal: ctrl.signal },
       );
-      if (resp.ok) {
+      if (resp.ok && !ctrl.signal.aborted) {
         const d = await resp.json();
         todayChanges = d.todayChanges;
         recentChanges = d.recentChanges;
       }
     } catch (err) {
-      console.warn("[refreshAggregates] 刷新聚合数据失败:", err);
+      if ((err as Error)?.name !== "AbortError") {
+        console.warn("[refreshAggregates] 刷新聚合数据失败:", err);
+      }
     }
   }
 
   /** 仅获取省份日历高亮数据，日历主体不变 */
   async function fetchProvinceHighlights() {
+    highlightsCtrl?.abort();
     if (selectedProvince === "全国") {
+      highlightsCtrl = null;
       provinceHighlightDates = new Set();
       return;
     }
+
+    const ctrl = new AbortController();
+    highlightsCtrl = ctrl;
+
     try {
       const resp = await fetch(
         `/api/history-calendar?year=${calYear}&month=${calMonth}&province=${encodeURIComponent(selectedProvince)}`,
+        { signal: ctrl.signal },
       );
-      if (resp.ok) {
+      if (resp.ok && !ctrl.signal.aborted) {
         const days: CalendarDay[] = await resp.json();
         provinceHighlightDates = buildHighlightSet(days);
       }
     } catch (err) {
-      console.warn("[fetchProvinceHighlights] 获取省份日历高亮失败:", err);
+      if ((err as Error)?.name !== "AbortError") {
+        console.warn("[fetchProvinceHighlights] 获取省份日历高亮失败:", err);
+      }
     }
   }
 
   /** 日历导航：刷新全国数据 + 省份高亮 */
   async function fetchCalendar() {
+    calendarCtrl?.abort();
+    const ctrl = new AbortController();
+    calendarCtrl = ctrl;
+
     calLoading = true;
     try {
       const [natResp] = await Promise.all([
         fetch(
           `/api/history-calendar?year=${calYear}&month=${calMonth}&province=${encodeURIComponent("全国")}`,
+          { signal: ctrl.signal },
         ),
         fetchProvinceHighlights(),
       ]);
-      if (natResp.ok) calDays = (await natResp.json()) as CalendarDay[];
+      if (natResp.ok && !ctrl.signal.aborted) {
+        calDays = (await natResp.json()) as CalendarDay[];
+      }
     } catch (err) {
-      console.warn("[fetchCalendar] 获取日历失败:", err);
+      if ((err as Error)?.name !== "AbortError") {
+        console.warn("[fetchCalendar] 获取日历失败:", err);
+      }
+    } finally {
+      if (!ctrl.signal.aborted) {
+        calLoading = false;
+      }
     }
-    calLoading = false;
+  }
+
+  function syncProvinceUrl(province: string) {
+    if (!browser) return;
+    const url = new URL(window.location.href);
+    if (province === DEFAULT_PROVINCE) {
+      url.searchParams.delete("province");
+    } else {
+      url.searchParams.set("province", province);
+    }
+    replaceState(url, {});
   }
 
   function onProvinceChange(e: Event) {
     const sel = e.target as HTMLSelectElement;
     selectedProvince = sel.value;
     sel.blur();
+    syncProvinceUrl(selectedProvince);
     // 即时: 今日变更近似值 + 省份高亮
     todayChanges = computeTodayChanges(allMachines);
     fetchProvinceHighlights();
@@ -194,7 +260,7 @@
     refreshAggregates();
   }
 
-  // ── 日历导航 ──
+  // ── 日历导航（北京时间口径）──
   function prevMonth() {
     if (calMonth === 1) {
       calMonth = 12;
@@ -206,8 +272,8 @@
   }
 
   function nextMonth() {
-    const now = new Date();
-    if (calYear === now.getFullYear() && calMonth >= now.getMonth() + 1) return;
+    const now = getBeijingNowParts();
+    if (calYear === now.year && calMonth >= now.month) return;
     if (calMonth === 12) {
       calMonth = 1;
       calYear++;
@@ -218,11 +284,12 @@
   }
 
   function canGoNext(): boolean {
-    const now = new Date();
-    return !(calYear === now.getFullYear() && calMonth >= now.getMonth() + 1);
+    const now = getBeijingNowParts();
+    return !(calYear === now.year && calMonth >= now.month);
   }
 
   function openMachineDetail(machine: Machine) {
+    dateChangesCtrl?.abort();
     selectedMachine = machine;
     selectedDateChanges = null;
     modalTitle = machine.arcade_name;
@@ -232,7 +299,10 @@
 
   /** 点击日期 / 今日变更 → 先弹窗 + 骨架屏，再加载数据 */
   async function openDateChanges(dateStr: string) {
-    // 立即弹窗 + 骨架屏
+    dateChangesCtrl?.abort();
+    const ctrl = new AbortController();
+    dateChangesCtrl = ctrl;
+
     modalTitle = `${dateStr} 变更`;
     selectedMachine = null;
     selectedDateChanges = null;
@@ -242,21 +312,33 @@
     try {
       const resp = await fetch(
         `/api/changes-by-date?date=${dateStr}&province=${encodeURIComponent(selectedProvince)}`,
+        { signal: ctrl.signal },
       );
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      selectedDateChanges = (await resp.json()) as ChangesByDateResponse;
-      modalLoading = false;
+      if (!ctrl.signal.aborted) {
+        selectedDateChanges = (await resp.json()) as ChangesByDateResponse;
+        modalLoading = false;
+      }
     } catch (err) {
-      console.warn("[openDateChanges] 获取日期变更失败:", err);
-      modalLoading = false;
+      if ((err as Error)?.name !== "AbortError") {
+        console.warn("[openDateChanges] 获取日期变更失败:", err);
+        modalLoading = false;
+      }
     }
   }
 
-  // 预计算静态 Footer 时间字符串，避免每次渲染 new Date()（fix 10）
-  let footerFormattedTime = $state(formatTime(init.lastUpdated));
-  let footerRelativeTime = $state(relativeTime(init.lastUpdated));
+  const footerFormattedTime = formatTime(init.lastUpdated);
+  const footerRelativeTime = relativeTime(init.lastUpdated);
+
+  const statusInfo = $derived({
+    ok: displayMachines.length > 0,
+    province: selectedProvince,
+    totalCount: allMachines.length,
+    provinceCount,
+  });
 
   function closeModal() {
+    dateChangesCtrl?.abort();
     modalOpen = false;
     selectedMachine = null;
     selectedDateChanges = null;
@@ -280,74 +362,57 @@
   }}
 />
 
-<div class="page-body" class:mounted={themeMounted}>
-  <div class="skeleton-layer">
-    <LoadingSkeleton />
-  </div>
-  {#if browser}
-    <div class="content-layer">
-      {#if status === "error"}
-        <StatusCard status="error" data={null} {errorMsg} onRetry={() => {}} />
-      {:else}
-        {@const statusInfo = {
-          ok: displayMachines.length > 0,
-          province: selectedProvince,
-          totalCount: allMachines.length,
-          provinceCount,
-        }}
-        <StatusCard
-          status="loaded"
-          data={statusInfo as StatusData}
-          {errorMsg}
-          onRetry={() => {}}
-        />
+<main class="page-body">
+  <StatusCard
+    status="loaded"
+    data={statusInfo as StatusData}
+    errorMsg=""
+    onRetry={() => {}}
+  />
 
-        <StatsGrid
-          {provinceCount}
-          totalCount={allMachines.length}
-          added={todayChanges.added}
-          removed={todayChanges.removed}
-          province={selectedProvince}
-        />
+  <StatsGrid
+    {provinceCount}
+    totalCount={allMachines.length}
+    added={todayChanges.added}
+    removed={todayChanges.removed}
+    province={selectedProvince}
+  />
 
-        <HistoryCalendar
-          {calYear}
-          {calMonth}
-          {calDays}
-          {calLoading}
-          canGoNext={canGoNext()}
-          highlightDates={selectedProvince !== "全国"
-            ? provinceHighlightDates
-            : undefined}
-          onPrevMonth={prevMonth}
-          onNextMonth={nextMonth}
-          onDateClick={openDateChanges}
-        />
+  <HistoryCalendar
+    {calYear}
+    {calMonth}
+    {calDays}
+    {calLoading}
+    canGoNext={canGoNext()}
+    highlightDates={selectedProvince !== "全国"
+      ? provinceHighlightDates
+      : undefined}
+    onPrevMonth={prevMonth}
+    onNextMonth={nextMonth}
+    onDateClick={openDateChanges}
+  />
 
-        <TodayChanges
-          {todayChanges}
-          {recentChanges}
-          onClick={() => {
-            openDateChanges(getTodayDateStr());
-          }}
-        />
+  <TodayChanges
+    {todayChanges}
+    {recentChanges}
+    onClick={() => {
+      openDateChanges(getTodayDateStr());
+    }}
+  />
 
-        <MachineList
-          machines={displayMachines}
-          province={selectedProvince}
-          showProvince={selectedProvince === "全国"}
-          onMachineClick={openMachineDetail}
-        />
+  <MachineList
+    machines={displayMachines}
+    province={selectedProvince}
+    showProvince={selectedProvince === "全国"}
+    onMachineClick={openMachineDetail}
+  />
 
-        <Footer
-          lastUpdated={init.lastUpdated}
-          formattedTime={footerFormattedTime}
-          relativeTimeStr={footerRelativeTime}
-        />
-      {/if}
-    </div>
-  {/if}
-</div>
+  <Footer
+    lastUpdated={init.lastUpdated}
+    formattedTime={footerFormattedTime}
+    relativeTimeStr={footerRelativeTime}
+  />
+</main>
 
 <Modal open={modalOpen} title={modalTitle} onclose={closeModal}>
   {#if modalLoading}
@@ -357,7 +422,10 @@
       <div class="skel skel-line"></div>
     </div>
   {:else if selectedMachine}
-    <MachineDetail machine={selectedMachine} />
+    <MachineDetail
+      machine={selectedMachine}
+      fallbackLastUpdated={init.lastUpdated}
+    />
   {:else if selectedDateChanges}
     <DateChangesList
       data={selectedDateChanges}
@@ -377,38 +445,8 @@
 />
 
 <style>
-  /* ── 骨架屏 → 内容交叉淡入淡出 ── */
   .page-body {
-    display: grid;
-    grid-template-areas: "main";
-  }
-  .page-body > * {
-    grid-area: main;
     min-width: 0;
-  }
-
-  .skeleton-layer {
-    z-index: 1;
-    opacity: 1;
-    transition:
-      opacity 0.3s ease,
-      height 0s 0.3s;
-    pointer-events: none;
-  }
-
-  .content-layer {
-    opacity: 0;
-    transition: opacity 0.5s ease;
-  }
-
-  .page-body.mounted .skeleton-layer {
-    opacity: 0;
-    height: 0;
-    overflow: hidden;
-  }
-
-  .page-body.mounted .content-layer {
-    opacity: 1;
   }
 
   .modal-skeleton {

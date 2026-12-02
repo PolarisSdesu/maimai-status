@@ -1,6 +1,7 @@
 import type { PageServerLoad } from './$types';
 import {
-  getActiveLocationsByProvince,
+  cnNowParts,
+  getCompactActiveLocations,
   getAllProvinces,
   getTotalLocationCount,
   getTodayChangesByProvince,
@@ -13,7 +14,7 @@ import type { CalendarDay } from '$lib/types';
 import { DEFAULT_PROVINCE } from '$lib/constants';
 
 /**
- * SSR 时加载全部机台数据（全国），
+ * SSR 时加载全部机台精简数据（全国），
  * 日历始终显示全国，省份切换仅获取高亮数据。
  */
 export const load: PageServerLoad = ({ url, setHeaders: setLoadHeaders }) => {
@@ -25,11 +26,8 @@ export const load: PageServerLoad = ({ url, setHeaders: setLoadHeaders }) => {
     'cache-control': 'public, max-age=60, stale-while-revalidate=600',
   });
 
-  const allMachines = getActiveLocationsByProvince('全国');
-
-  const now = new Date();
-  const calYear = now.getFullYear();
-  const calMonth = now.getMonth() + 1;
+  const allMachines = getCompactActiveLocations();
+  const { year: calYear, month: calMonth } = cnNowParts();
 
   // 日历始终用全国数据
   const calDays = getCalendarByProvince(calYear, calMonth, '全国');

@@ -1,13 +1,14 @@
 /* ── Shared card/list/component design system ── */
 @import './lib/shared.css';
 
-/* ── Inter 可变字体本地化（中文回退 Noto Sans SC） ── */
+/* ── Inter 可变字体本地化（由 Vite 打包带内容哈希，仅匹配拉丁/数字字符） ── */
 @font-face {
   font-family: 'InterVariable';
   font-style: normal;
   font-weight: 100 900;
   font-display: swap;
-  src: url('/fonts/InterVariable.woff2') format('woff2');
+  unicode-range: U+0020-007E, U+2010-2027, U+2030-205E;
+  src: url('./assets/fonts/InterVariable.woff2') format('woff2');
 }
 
 /* ── shadcn/ui 风格 HSL 变量体系 ── */

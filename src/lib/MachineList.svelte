@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Machine } from "./types";
-  import { isTodayISO } from "./utils";
+  import { getBeijingTodayStartISO } from "./utils";
   import VirtualList from "./VirtualList.svelte";
 
   interface Props {
@@ -16,6 +16,11 @@
     showProvince = false,
     onMachineClick,
   }: Props = $props();
+
+  const todayStartISO = $derived.by(() => {
+    void machines;
+    return getBeijingTodayStartISO();
+  });
 
   function handleClick(m: Machine) {
     onMachineClick?.(m);
@@ -43,6 +48,7 @@
           overscan={8}
         >
           {#snippet child(m: Machine, _idx: number)}
+            {@const isNew = m.first_seen_at >= todayStartISO}
             <div
               class="component-item"
               onclick={() => handleClick(m)}
@@ -54,8 +60,8 @@
             >
               <div
                 class="dot"
-                class:new={isTodayISO(m.first_seen_at)}
-                class:online={!isTodayISO(m.first_seen_at)}
+                class:new={isNew}
+                class:online={!isNew}
               ></div>
               <div class="component-info">
                 <div class="component-name">{m.arcade_name}</div>
@@ -63,7 +69,7 @@
                   {showProvince ? `${m.province} · ${m.address}` : m.address}
                 </div>
               </div>
-              {#if isTodayISO(m.first_seen_at)}
+              {#if isNew}
                 <span class="component-tag tag-new">今日新增</span>
               {/if}
             </div>

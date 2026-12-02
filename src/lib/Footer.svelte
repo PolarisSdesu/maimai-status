@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { browser } from "$app/environment";
+  import { browser } from "$app/env";
+  import { relativeTime } from "./utils";
 
   interface Props {
     lastUpdated: string;
@@ -7,13 +8,23 @@
     relativeTimeStr: string;
   }
 
-  let {
-    lastUpdated: _lastUpdated,
-    formattedTime,
-    relativeTimeStr,
-  }: Props = $props();
+  let { lastUpdated, formattedTime, relativeTimeStr }: Props = $props();
 
   let viewCount = $state(0);
+  let liveRelative = $state<string | null>(null);
+  const displayRelative = $derived(liveRelative ?? relativeTimeStr);
+
+  $effect(() => {
+    if (!browser) return;
+
+    // 刷新相对时间（避免 SSR 缓存页显示过期文案），并每分钟更新一次
+    liveRelative = relativeTime(lastUpdated);
+    const timer = setInterval(() => {
+      liveRelative = relativeTime(lastUpdated);
+    }, 60_000);
+
+    return () => clearInterval(timer);
+  });
 
   $effect(() => {
     if (!browser) return;
@@ -40,9 +51,9 @@
 
 <div class="footer">
   <div>全国舞萌机台数据库</div>
-  <span>上次同步：{formattedTime} ({relativeTimeStr})</span><span
+  <span>上次同步：{formattedTime} ({displayRelative})</span><span
     class="footer-sep">・</span
-  ><span>每小时自动更新</span>
+  ><span>每 10 分钟自动更新</span>
   {#if viewCount > 0}
     <div>网站访问总次数：{viewCount.toLocaleString()}</div>
   {/if}

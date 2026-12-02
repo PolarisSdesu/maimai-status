@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { browser } from '$app/environment';
+  import { browser } from '$app/env';
   import NumberFlow from '@number-flow/svelte';
 
   /**
-   * 包装 NumberFlow，首次挂载时从 0 流动到目标值。
-   * 后续 value 变化时自然过渡（不从 0 重新开始）。
+   * 包装 NumberFlow：
+   * - SSR 直接输出目标值（利于首屏可见与 SEO）
+   * - 客户端首次挂载时从 0 流动到目标值，后续 value 变化自然过渡
    */
   interface Props {
     value: number;
@@ -15,26 +16,21 @@
 
   let display = $state(0);
   let ready = $state(false);
+  const renderedValue = $derived(browser ? display : value);
 
   $effect(() => {
-    if (!browser) {
-      // SSR: 直接渲染目标值（无动画）
-      display = value;
-      return;
-    }
+    if (!browser) return;
 
     if (!ready) {
-      // 首次挂载：下一帧切到目标值，触发 0→value 动画
       const id = requestAnimationFrame(() => {
         display = value;
         ready = true;
       });
       return () => cancelAnimationFrame(id);
-    } else {
-      // 后续 value 变化：直接更新，NumberFlow 自己处理过渡动画
-      display = value;
     }
+
+    display = value;
   });
 </script>
 
-<NumberFlow value={display} {prefix} respectMotionPreference={false} />
+<NumberFlow value={renderedValue} {prefix} respectMotionPreference={false} />

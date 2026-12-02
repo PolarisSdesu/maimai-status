@@ -3,9 +3,13 @@
 
   interface Props {
     machine: Machine;
+    fallbackLastUpdated?: string;
   }
 
-  let { machine }: Props = $props();
+  let { machine, fallbackLastUpdated }: Props = $props();
+
+  const isActive = $derived((machine.is_active ?? 1) === 1);
+  const lastSeen = $derived(machine.last_seen_at ?? fallbackLastUpdated ?? machine.first_seen_at);
 </script>
 
 <div class="machine-detail">
@@ -20,7 +24,7 @@
   <div class="detail-row">
     <span class="detail-label">状态：</span>
     <span class="detail-value">
-      {#if machine.is_active === 1}
+      {#if isActive}
         <span class="detail-status-active">在线</span>
       {:else}
         <span class="detail-status-offline">离线</span>
@@ -31,13 +35,13 @@
   <div class="detail-row">
     <span class="detail-label">首次发现：</span>
     <span class="detail-value">
-      {new Date(machine.first_seen_at).toLocaleString('zh-CN')}
+      {new Date(machine.first_seen_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}
     </span>
   </div>
   <div class="detail-row">
     <span class="detail-label">最后更新：</span>
     <span class="detail-value">
-      {new Date(machine.last_seen_at).toLocaleString('zh-CN')}
+      {new Date(lastSeen).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}
     </span>
   </div>
 </div>

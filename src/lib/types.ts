@@ -3,10 +3,10 @@ export type Machine = {
   province: string;
   arcade_name: string;
   address: string;
-  place_id: string;
+  place_id?: string;
   first_seen_at: string;
-  last_seen_at: string;
-  is_active: number;
+  last_seen_at?: string;
+  is_active?: number;
 };
 
 export type StatusData = {

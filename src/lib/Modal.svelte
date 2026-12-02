@@ -13,13 +13,20 @@
   }
 
   $effect(() => {
-    if (open) {
-      document.addEventListener('keydown', handleKeydown);
+    if (!open) return;
+
+    document.addEventListener('keydown', handleKeydown);
+    // 若外层 SearchOverlay 已通过 position:fixed 锁定页面滚动，则不重复改写 body.overflow
+    const lockedByOverlay = document.body.style.position === 'fixed';
+    if (!lockedByOverlay) {
       document.body.style.overflow = 'hidden';
     }
+
     return () => {
       document.removeEventListener('keydown', handleKeydown);
-      document.body.style.overflow = '';
+      if (!lockedByOverlay) {
+        document.body.style.overflow = '';
+      }
     };
   });
 

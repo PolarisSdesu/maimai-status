@@ -8,23 +8,22 @@
     "build": "vite build",
     "start": "node build/index.js",
     "db:optimize": "node scripts/optimize-db.mjs",
-    "check": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json"
+    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json"
   },
   "dependencies": {
-    "@number-flow/svelte": "^0.4.0",
-    "better-sqlite3": "^12.11.1",
-    "svelte": "^5.5.5"
+    "@number-flow/svelte": "^0.4.2",
+    "better-sqlite3": "^13.2.0",
+    "svelte": "^5.59.2"
   },
   "devDependencies": {
-    "@sveltejs/adapter-node": "^5.5.4",
-    "@sveltejs/kit": "^2.66.0",
-    "@sveltejs/vite-plugin-svelte": "^7.1.2",
-    "@tsconfig/svelte": "^5.0.8",
-    "@types/better-sqlite3": "^7.6.13",
-    "@types/node": "^24.12.3",
-    "concurrently": "^10.0.3",
-    "svelte-check": "^4.4.8",
-    "typescript": "~6.0.2",
-    "vite": "^8.0.12"
+    "@sveltejs/adapter-node": "^6.0.6",
+    "@sveltejs/kit": "^3.4.1",
+    "@sveltejs/vite-plugin-svelte": "^7.3.2",
+    "@tsconfig/svelte": "^5.0.9",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^26.6.11",
+    "svelte-check": "^4.7.9",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.1"
   }
 }

@@ -1,9 +1,6 @@
 import { json } from '@sveltejs/kit';
-import { updateLocations } from '$lib/server/db';
-import type { Location } from '$lib/server/types';
-
-const SEGA_API = 'https://sega-register.wahlap.net/api/sega/maidx/rest/location';
-const FETCH_TIMEOUT_MS = 30_000;
+import type { RequestHandler } from './$types';
+import { triggerPollNow } from '$lib/server/poller';
 
 // ── 简易速率限制 ──
 const RATE_LIMIT_WINDOW = 60_000; // 1 分钟窗口
@@ -12,7 +9,6 @@ const requestTimestamps: number[] = [];
 
 function isRateLimited(): boolean {
   const now = Date.now();
-  // 清理过期的记录
   while (requestTimestamps.length > 0 && now - requestTimestamps[0] > RATE_LIMIT_WINDOW) {
     requestTimestamps.shift();
   }
@@ -23,34 +19,27 @@ function isRateLimited(): boolean {
   return false;
 }
 
-export const POST = async () => {
+export const POST: RequestHandler = async ({ request }) => {
+  const secret = process.env.TRIGGER_POLL_SECRET;
+  if (secret) {
+    const auth = request.headers.get('authorization');
+    if (auth !== `Bearer ${secret}`) {
+      return json({ ok: false, error: 'Unauthorized' }, { status: 401 });
+    }
+  }
+
   if (isRateLimited()) {
     return json({ ok: false, error: '请求过于频繁，请稍后再试' }, { status: 429 });
   }
 
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-
-    const resp = await fetch(SEGA_API, { signal: controller.signal });
-    clearTimeout(timeout);
-
-    const data: Location[] = await resp.json();
-    if (!Array.isArray(data)) throw new Error('Invalid data');
-    const { added, removed } = updateLocations(data);
-
-    const provinces = new Set(data.map((d) => d.province));
-    const gansu = data.filter((d) => d.province === '甘肃');
-    return json({
-      ok: true,
-      added,
-      removed,
-      total: data.length,
-      gansu: gansu.length,
-      provinceCount: provinces.size,
-    });
+    const result = await triggerPollNow(1);
+    return json({ ok: true, ...result });
   } catch (err) {
     console.error('[trigger-poll] 失败:', err instanceof Error ? err.message : err);
-    return json({ ok: false, error: String(err) }, { status: 500 });
+    return json(
+      { ok: false, error: err instanceof Error ? err.message : String(err) },
+      { status: 500 },
+    );
   }
 };

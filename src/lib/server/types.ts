@@ -19,6 +19,15 @@ export interface LocationRecord {
   is_active: number;
 }
 
+// 首屏 SSR 精简机台记录（减少 HTML 载荷体积）
+export interface CompactLocationRecord {
+  id: string;
+  province: string;
+  arcade_name: string;
+  address: string;
+  first_seen_at: string;
+}
+
 // 省份信息
 export interface ProvinceInfo {
   province: string;
